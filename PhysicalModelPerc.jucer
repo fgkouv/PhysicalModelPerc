@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<JUCERPROJECT id="qWlmqj" name="PhysicalModelPerc" projectType="audioplug"
+              useAppConfig="0" addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1"
+              companyWebsite="qua.rej" pluginFormats="buildVST3" pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn"
+              bundleIdentifier="com.quarej.PhysicalModelPerc" pluginManufacturer="quarej"
+              aaxIdentifier="com.quarej.PhysicalModelPerc">
+  <MAINGROUP id="srea3W" name="PhysicalModelPerc">
+    <GROUP id="{5BDE5DA4-1901-E5FE-A74D-D39EC1399F44}" name="Resources">
+      <GROUP id="{B1CC549E-37BB-9CE3-3940-B4A6796A30ED}" name="Fonts">
+        <GROUP id="{3AD3664F-C770-3FE3-9E32-5E3EE74AF228}" name="LOMBOK_TYPEFACE">
+          <FILE id="D3cIKP" name="Lombok.otf" compile="0" resource="1" file="../../AllpassPhaser/Resources/Fonts/LOMBOK_TYPEFACE/Lombok.otf"/>
+        </GROUP>
+        <GROUP id="{8E91EBA1-5DA4-04B0-7BA9-A91FD5893109}" name="Norsk Font">
+          <FILE id="MATxkN" name="Norsk.ttf" compile="0" resource="1" file="../../AllpassPhaser/Resources/Fonts/Norsk Font/Norsk.ttf"/>
+        </GROUP>
+        <GROUP id="{AD020696-8722-49ED-A81A-F8FFE3FCAA05}" name="SH Pinscher Font">
+          <FILE id="hluGIw" name="SHPinscher-Regular.otf" compile="0" resource="1"
+                file="../../AllpassPhaser/Resources/Fonts/SH Pinscher Font/SHPinscher-Regular.otf"/>
+        </GROUP>
+        <GROUP id="{85552588-4241-07E8-8318-91280B0E850F}" name="SHKODER 1989 FREE">
+          <FILE id="fSfBR4" name="Shkoder 1989 Black.otf" compile="0" resource="1"
+                file="../../AllpassPhaser/Resources/Fonts/SHKODER 1989 FREE/Shkoder 1989 Black.otf"/>
+          <FILE id="yb1zj7" name="Shkoder 1989 Light.otf" compile="0" resource="1"
+                file="../../AllpassPhaser/Resources/Fonts/SHKODER 1989 FREE/Shkoder 1989 Light.otf"/>
+        </GROUP>
+        <GROUP id="{90674B10-4C13-6723-878D-B017D0684802}" name="VotuTypeface">
+          <FILE id="oIU5m2" name="VotuTypeface.ttf" compile="0" resource="1"
+                file="../../AllpassPhaser/Resources/Fonts/VotuTypeface/VotuTypeface.ttf"/>
+        </GROUP>
+        <FILE id="t3NGTM" name="ZEBRAIRR.TTF" compile="0" resource="1" file="../../AllpassPhaser/Resources/Fonts/ZEBRAIRR.TTF"/>
+      </GROUP>
+    </GROUP>
+    <GROUP id="{0D6DA9DE-D2D7-2AFE-07C3-C4D0E57F5460}" name="Source">
+      <FILE id="gXktEn" name="PhysicalModel.cpp" compile="1" resource="0"
+            file="Source/PhysicalModel.cpp"/>
+      <FILE id="R4BSdB" name="PhysicalModel.h" compile="0" resource="0" file="Source/PhysicalModel.h"/>
+      <FILE id="x1Owjx" name="PluginProcessor.cpp" compile="1" resource="0"
+            file="Source/PluginProcessor.cpp"/>
+      <FILE id="HnVD3l" name="PluginProcessor.h" compile="0" resource="0"
+            file="Source/PluginProcessor.h"/>
+      <FILE id="jzy5wv" name="PluginEditor.cpp" compile="1" resource="0"
+            file="Source/PluginEditor.cpp"/>
+      <FILE id="Yn947S" name="PluginEditor.h" compile="0" resource="0" file="Source/PluginEditor.h"/>
+    </GROUP>
+  </MAINGROUP>
+  <MODULES>
+    <MODULE id="juce_audio_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_audio_devices" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_audio_formats" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_audio_plugin_client" showAllCode="1" useLocalCopy="0"
+            useGlobalPath="1"/>
+    <MODULE id="juce_audio_processors" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_audio_processors_headless" showAllCode="1" useLocalCopy="0"
+            useGlobalPath="1"/>
+    <MODULE id="juce_audio_utils" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_core" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_data_structures" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_events" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_graphics" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_gui_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_gui_extra" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+  </MODULES>
+  <JUCEOPTIONS JUCE_STRICT_REFCOUNTEDPOINTER="1" JUCE_VST3_CAN_REPLACE_VST2="0"/>
+  <EXPORTFORMATS>
+    <XCODE_MAC targetFolder="Builds/MacOSX" postbuildCommand="xattr -cr &quot;$BUILT_PRODUCTS_DIR/$FULL_PRODUCT_NAME&quot;">
+      <CONFIGURATIONS>
+        <CONFIGURATION isDebug="1" name="Debug" targetName="PhysicalModelPerc"/>
+        <CONFIGURATION isDebug="0" name="Release" targetName="PhysicalModelPerc"/>
+      </CONFIGURATIONS>
+      <MODULEPATHS>
+        <MODULEPATH id="juce_audio_basics" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_audio_devices" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_audio_formats" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_audio_plugin_client" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_audio_processors" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_audio_processors_headless" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_audio_utils" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_core" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_data_structures" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_events" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_graphics" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_gui_basics" path="../../JUCE/modules"/>
+        <MODULEPATH id="juce_gui_extra" path="../../JUCE/modules"/>
+      </MODULEPATHS>
+    </XCODE_MAC>
+  </EXPORTFORMATS>
+</JUCERPROJECT>
