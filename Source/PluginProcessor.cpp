@@ -39,7 +39,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhysicalModelAudioProcessor:
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ "volume", 1 }, "Master Volume",
-        juce::NormalisableRange<float>(0.0f, 200.0f, 0.1f, 0.5f), 50.0f));
+        juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f), 50.0f));
 
     return layout;
 }
@@ -84,6 +84,7 @@ void PhysicalModelAudioProcessor::noteOn(int midiNoteNumber, float velocity)
     MembraneModel::Params p;
     p.sampleRate  = currentSampleRate;
     p.midiNote    = midiNoteNumber;
+    p.velocity    = juce::jlimit(0.05f, 1.0f, velocity); // drives the strike force
     p.stiffness01 = stiffnessParam->load(std::memory_order_relaxed);
     p.damping01   = dampingParam->load(std::memory_order_relaxed);
     p.thickness   = thicknessParam->load(std::memory_order_relaxed);
@@ -91,7 +92,6 @@ void PhysicalModelAudioProcessor::noteOn(int midiNoteNumber, float velocity)
 
     voice.model.noteOn(p); // no heap allocation
     voice.midiNote = midiNoteNumber;
-    voice.velocity = juce::jlimit(0.05f, 1.0f, velocity);
     voice.active = true;
 }
 
@@ -127,8 +127,6 @@ void PhysicalModelAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             if (!v.active)
                 continue;
 
-            const float voiceGain = masterGain * v.velocity;
-
             for (int pos = start; pos < end && v.active;)
             {
                 const int num = std::min(end - pos, static_cast<int>(scratch.size()));
@@ -136,7 +134,7 @@ void PhysicalModelAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 
                 const int produced = v.model.renderBlock(scratch.data(), num);
                 juce::FloatVectorOperations::addWithMultiply(outL + pos, scratch.data(),
-                                                             voiceGain, produced);
+                                                             masterGain, produced);
                 pos += num;
 
                 if (v.model.isFinished())

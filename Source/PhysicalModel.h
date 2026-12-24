@@ -11,6 +11,7 @@ public:
     {
         double sampleRate = 44100.0;
         int midiNote = 60;
+        float velocity = 1.0f;      // [0, 1] -> strike force
         float stiffness01 = 0.0f;   // [0, 1] -> Young's modulus
         float damping01 = 0.1f;     // [0, 1] -> sigma0
         float thickness = 0.05f;    // [0.05, 0.1] m
@@ -38,7 +39,7 @@ private:
     static constexpr int kLanes = 8;            // resonators processed together
     static constexpr int kCapacity = 304;       // >= 24 * 25 / 2, multiple of kLanes
     static constexpr int kBlock = 64;           // internal processing block
-    static constexpr double kOutputGain = 1.0e12;
+    static constexpr double kPeakLevel = 0.5;   // ceiling of one voice at full velocity
 
     using Bank = std::array<double, kCapacity>;
 
@@ -52,8 +53,8 @@ private:
     int sampleIndex = 0;
 
     double sampleRate = 44100.0;
+    double strikeForce = 1.0;
+    double outputGain = 0.0;
     double envelope = 1.0;
     double envelopeStep = 1.0;
-    
-    const float ampFactor = 1e1; // Amplification factor to compensate for equation low output
 };

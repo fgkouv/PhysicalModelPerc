@@ -7,10 +7,11 @@ namespace
 {
     constexpr double kPi = juce::MathConstants<double>::pi;
     constexpr double kPoisson = 0.3;
-    constexpr double kStrikeX = 0.2;            // metres
-    constexpr double kStrikeY = 0.7;            // metres
+    constexpr double kStrikeX = 0.2;            // fraction of the side length
+    constexpr double kStrikeY = 0.7;            // fraction of the side length
     constexpr double kStrikeSeconds = 0.005;
 }
+
 
 void MembraneModel::noteOn (const Params& p) noexcept
 {
@@ -19,9 +20,9 @@ void MembraneModel::noteOn (const Params& p) noexcept
     const double density = (p.materialId == 1) ? 3050.0 : 10050.0;
     const double young   = juce::jmap (static_cast<double> (p.stiffness01), 0.0, 1.0, 1e9, 1e11);
     const double note    = juce::jlimit (21.0, 108.0, static_cast<double> (p.midiNote));
-    const double length  = juce::jmap (note, 21.0, 108.0,
-                                       static_cast<double> (p.minLength),
-                                       static_cast<double> (p.maxLength));
+    const double length  = juce::jmap (note, 21.0, 108.0,     // higher note = smaller
+                                       static_cast<double> (p.maxLength),
+                                       static_cast<double> (p.minLength));
 
     const double h       = p.thickness;
     const double mu      = density * h;
@@ -46,8 +47,8 @@ void MembraneModel::noteOn (const Params& p) noexcept
     std::array<double, kMaxGrid> sx {}, sy {};
     for (int i = 0; i < grid; ++i)
     {
-        sx[i] = std::sin (kPi * (i + 1) * (kStrikeX / length));
-        sy[i] = std::sin (kPi * (i + 1) * (kStrikeY / length));
+        sx[i] = std::sin (kPi * (i + 1) * kStrikeX);
+        sy[i] = std::sin (kPi * (i + 1) * kStrikeY);
     }
 
     std::array<double, 2 * kMaxGrid * kMaxGrid + 1> gain {};
@@ -60,6 +61,9 @@ void MembraneModel::noteOn (const Params& p) noexcept
 
     const double forceScale = (4.0 * dt * dt) / (mu * length * length);
 
+    strikeSamples = juce::jmax (2, static_cast<int> (kStrikeSeconds * sampleRate));
+
+    double peakBound = 0.0;    // worst-case output of a full-velocity strike
     int count = 0;
     for (int key = 2; key <= 2 * grid * grid; ++key)
     {
@@ -74,6 +78,14 @@ void MembraneModel::noteOn (const Params& p) noexcept
         coeffCur[count]   = (2.0 - dt * dt * omega2) * inv;
         coeffPrev[count]  = (loss - 1.0) * inv;
         coeffForce[count] = forceScale * gain[key] * inv;
+
+        // Bound this resonator's swing: by the pulse area for slow modes, and by
+        // twice the static deflection for modes much faster than the strike.
+        const double theta   = 2.0 * std::asin (std::min (1.0, 0.5 * dt * std::sqrt (omega2)));
+        const double half    = std::sin (0.5 * theta);
+        const double slow    = 0.5 * strikeSamples / std::max (1.0e-9, std::sin (theta));
+        const double fast    = 2.0 / (4.0 * half * half);
+        peakBound += coeffForce[count] * std::min (slow, fast);
         ++count;
     }
 
@@ -83,7 +95,8 @@ void MembraneModel::noteOn (const Params& p) noexcept
 
     numResonators   = count;
     durationSamples = static_cast<int> (sampleRate);    // 1 s tail
-    strikeSamples   = juce::jmax (1, static_cast<int> (kStrikeSeconds * sampleRate));
+    strikeForce     = juce::jlimit (0.0, 1.0, static_cast<double> (p.velocity));
+    outputGain      = peakBound > 0.0 ? kPeakLevel / peakBound : 0.0;
     envelopeStep    = std::exp (-(5.0 + 5.0 * sigma0) * dt);
 
     reset();
@@ -145,21 +158,16 @@ int MembraneModel::renderBlock (float* output, int numSamples) noexcept
 
         for (int n = 0; n < num && sampleIndex + n < strikeSamples; ++n)
         {
-            const double t = (sampleIndex + n) / sampleRate;
-            exc[n] = 5.0 * (1.0 - std::cos ((kPi / 200.0) * t));
+            const double phase = 2.0 * kPi * (sampleIndex + n) / strikeSamples;
+            exc[n] = strikeForce * 0.5 * (1.0 - std::cos (phase));
         }
 
-        // The original scheme stays silent for the first two samples.
-        const int skip = juce::jlimit (0, num, 2 - sampleIndex);
-
         for (int first = 0; first < numResonators; first += kLanes)
-            processChunk (first, exc + skip, mix + skip, num - skip);
+            processChunk (first, exc, mix, num);
 
         for (int n = 0; n < num; ++n)
         {
-            float out = static_cast<float> (std::tanh (mix[n] * kOutputGain) * envelope);
-            // Protect from over-amplifying. TODO: avoid clipping!
-            output[done + n] += juce::jlimit(-1.f, 1.f, ampFactor * out);
+            output[done + n] += static_cast<float> (mix[n] * outputGain * envelope);
             envelope *= envelopeStep;
         }
 
