@@ -31,6 +31,8 @@ PhysicalModelAudioProcessorEditor::PhysicalModelAudioProcessorEditor(PhysicalMod
     setupSlider(dampingSlider, dampingLabel, "Damping");
     setupSlider(thicknessSlider, thicknessLabel, "Thickness");
     setupSlider(volumeSlider, volumeLabel, "Volume");
+    
+    volumeSlider.setPopupDisplayEnabled(true, false, this);
 
     materialBox.setTextWhenNothingSelected ("Select a texture option");
     materialBox.setLookAndFeel(customLookAndFeel.get());

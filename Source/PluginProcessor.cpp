@@ -39,7 +39,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhysicalModelAudioProcessor:
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ "volume", 1 }, "Master Volume",
-        juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f), 50.0f));
+        juce::NormalisableRange<float>(0.0f, 200.0f, 0.1f, 0.5f), 50.0f));
 
     return layout;
 }
