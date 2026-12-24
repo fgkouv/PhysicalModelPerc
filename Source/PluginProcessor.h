@@ -46,7 +46,7 @@ private:
         int midiNote = -1;
         int renderedSamples = 0;
         float velocity = 1.0f;
-        std::unique_ptr<MembraneModel> model;
+       MembraneModel model;
     };
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();

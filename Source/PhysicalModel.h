@@ -1,10 +1,9 @@
 #pragma once
 
 #include <juce_audio_basics/juce_audio_basics.h>
-#include <algorithm>
-#include <cmath>
-#include <vector>
+#include <array>
 
+// Modal plate/membrane voice. No heap allocation: safe to re-trigger on the audio thread.
 class MembraneModel
 {
 public:
@@ -19,34 +18,42 @@ public:
         float tension = 100.0f;
         float minLength = 0.5f;
         float maxLength = 1.5f;
-        int maxGridModes = 24;      // 24x24 = 576 modes max for RT safety
+        int maxGridModes = 24;      // clamped to kMaxGrid
     };
 
-    explicit MembraneModel(const Params& params);
+    // Computes all coefficients and restarts the voice. Call on note-on.
+    void noteOn (const Params& params) noexcept;
 
-    void reset();
-    float renderSample();
-    bool isFinished(int totalSamplesRendered) const noexcept { return totalSamplesRendered >= durationSamples; }
+    // Restarts the current note without recomputing coefficients.
+    void reset() noexcept;
+
+    // ADDS up to numSamples of this voice into output.
+    // Returns the number of samples produced (less than numSamples once finished).
+    int renderBlock (float* output, int numSamples) noexcept;
+
+    bool isFinished() const noexcept { return sampleIndex >= durationSamples; }
 
 private:
-    static constexpr double kPi = juce::MathConstants<double>::pi;
-    static constexpr double kPoisson = 0.3;
+    static constexpr int kMaxGrid = 24;
+    static constexpr int kLanes = 8;            // resonators processed together
+    static constexpr int kCapacity = 304;       // >= 24 * 25 / 2, multiple of kLanes
+    static constexpr int kBlock = 64;           // internal processing block
+    static constexpr double kOutputGain = 1.0e12;
 
-    int numModes1D = 1;
-    int durationSamples = 44100;
-    int strikeSamples = 220;
+    using Bank = std::array<double, kCapacity>;
+
+    void processChunk (int first, const double* exc, double* mix, int num) noexcept;
+
+    alignas (32) Bank coeffCur {}, coeffPrev {}, coeffForce {}, state1 {}, state2 {};
+
+    int numResonators = 0;                      // always a multiple of kLanes
+    int durationSamples = 0;
+    int strikeSamples = 0;
     int sampleIndex = 0;
 
-    double gammaLoss = 5.0;
     double sampleRate = 44100.0;
-
-    std::vector<double> coeffCur;
-    std::vector<double> coeffPrev;
-    std::vector<double> coeffForce;
-    std::vector<double> spatial;
-    std::vector<double> state1;
-    std::vector<double> state2;
-    std::vector<double> excitation;
+    double envelope = 1.0;
+    double envelopeStep = 1.0;
     
-    const float ampFactor = 1e3; // Amplification factor to compensate for equation low output
+    const float ampFactor = 1e1; // Amplification factor to compensate for equation low output
 };

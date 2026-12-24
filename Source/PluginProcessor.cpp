@@ -1,6 +1,10 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+
 PhysicalModelAudioProcessor::PhysicalModelAudioProcessor()
     : AudioProcessor(BusesProperties()
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
@@ -49,21 +53,16 @@ bool PhysicalModelAudioProcessor::isBusesLayoutSupported(const BusesLayout& layo
 void PhysicalModelAudioProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock*/)
 {
     currentSampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
-    for (auto& v : voices)
-    {
-        v.active = false;
-        v.midiNote = -1;
-        v.renderedSamples = 0;
-        v.model.reset();
-    }
+    releaseResources();
 }
 
 void PhysicalModelAudioProcessor::releaseResources()
 {
+    // noteOn() rebuilds and clears a model, so marking the voice free is enough.
     for (auto& v : voices)
     {
         v.active = false;
-        v.model.reset();
+        v.midiNote = -1;
     }
 }
 
@@ -80,8 +79,7 @@ int PhysicalModelAudioProcessor::allocateVoiceSlot()
 
 void PhysicalModelAudioProcessor::noteOn(int midiNoteNumber, float velocity)
 {
-    const int slot = allocateVoiceSlot();
-    auto& voice = voices[slot];
+    auto& voice = voices[allocateVoiceSlot()];
 
     MembraneModel::Params p;
     p.sampleRate  = currentSampleRate;
@@ -91,10 +89,9 @@ void PhysicalModelAudioProcessor::noteOn(int midiNoteNumber, float velocity)
     p.thickness   = thicknessParam->load(std::memory_order_relaxed);
     p.materialId  = static_cast<int>(std::lround(materialParam->load(std::memory_order_relaxed))) + 1;
 
-    voice.model = std::make_unique<MembraneModel>(p);
+    voice.model.noteOn(p); // no heap allocation
     voice.midiNote = midiNoteNumber;
     voice.velocity = juce::jlimit(0.05f, 1.0f, velocity);
-    voice.renderedSamples = 0;
     voice.active = true;
 }
 
@@ -114,46 +111,63 @@ void PhysicalModelAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     const int numSamples = buffer.getNumSamples();
     buffer.clear();
 
+    const float masterGain = volumeParam->load(std::memory_order_relaxed) / 100.0f;
+    float* outL = numChannels > 0 ? buffer.getWritePointer(0) : nullptr;
+
+    // Renders every active voice over [start, end) into the first channel.
+    auto render = [&](int start, int end)
+    {
+        if (outL == nullptr)
+            return;
+
+        std::array<float, 256> scratch;
+
+        for (auto& v : voices)
+        {
+            if (!v.active)
+                continue;
+
+            const float voiceGain = masterGain * v.velocity;
+
+            for (int pos = start; pos < end && v.active;)
+            {
+                const int num = std::min(end - pos, static_cast<int>(scratch.size()));
+                std::fill_n(scratch.begin(), num, 0.0f);
+
+                const int produced = v.model.renderBlock(scratch.data(), num);
+                juce::FloatVectorOperations::addWithMultiply(outL + pos, scratch.data(),
+                                                             voiceGain, produced);
+                pos += num;
+
+                if (v.model.isFinished())
+                    v.active = false;
+            }
+        }
+    };
+
+    // Split the block at each MIDI event so notes start on the right sample.
+    int rendered = 0;
+
     for (const auto metadata : midiMessages)
     {
+        const int eventPos = juce::jlimit(rendered, numSamples, metadata.samplePosition);
+        render(rendered, eventPos);
+        rendered = eventPos;
+
         const auto msg = metadata.getMessage();
-        if (msg.isNoteOn() && msg.getVelocity() > 0)
+        if (msg.isNoteOn())
             noteOn(msg.getNoteNumber(), msg.getFloatVelocity());
-        else if (msg.isNoteOff() || (msg.isNoteOn() && msg.getVelocity() == 0))
+        else if (msg.isNoteOff())
             noteOff(msg.getNoteNumber());
         else if (msg.isAllNotesOff() || msg.isAllSoundOff())
             releaseResources();
     }
 
-    if (numChannels == 0 || numSamples == 0)
-        return;
+    render(rendered, numSamples);
 
-    const float masterGain = volumeParam->load(std::memory_order_relaxed) / 100.0f;
-    float* outL = buffer.getWritePointer(0);
-    float* outR = numChannels > 1 ? buffer.getWritePointer(1) : nullptr;
-
-    for (auto& v : voices)
-    {
-        if (!v.active || v.model == nullptr)
-            continue;
-
-        const float voiceGain = masterGain * v.velocity;
-        for (int i = 0; i < numSamples; ++i)
-        {
-            const float s = v.model->renderSample() * voiceGain;
-            outL[i] += s;
-            if (outR != nullptr)
-                outR[i] += s;
-
-            ++v.renderedSamples;
-            if (v.model->isFinished(v.renderedSamples))
-            {
-                v.active = false;
-                v.model.reset();
-                break;
-            }
-        }
-    }
+    // The model is mono: copy it to the other channel(s).
+    for (int ch = 1; ch < numChannels; ++ch)
+        buffer.copyFrom(ch, 0, buffer, 0, 0, numSamples);
 }
 
 juce::AudioProcessorEditor* PhysicalModelAudioProcessor::createEditor()
