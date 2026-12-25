@@ -12,13 +12,10 @@ public:
         double sampleRate = 44100.0;
         int midiNote = 60;
         float velocity = 1.0f;      // [0, 1] -> strike force
-        float stiffness01 = 0.0f;   // [0, 1] -> Young's modulus
+        float stiffness01 = 0.0f;   // [0, 1] -> overtones: membrane (0) to stiff plate (1)
         float damping01 = 0.1f;     // [0, 1] -> sigma0
-        float thickness = 0.05f;    // [0.05, 0.1] m
+        float thickness = 0.05f;    // [0.05, 0.1] m, thicker rings longer
         int materialId = 1;         // 1 = Bright metallic, 2 = Dark woody
-        float tension = 100.0f;
-        float minLength = 0.5f;
-        float maxLength = 1.5f;
         int maxGridModes = 24;      // clamped to kMaxGrid
     };
 

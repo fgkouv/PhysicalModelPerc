@@ -6,44 +6,32 @@
 namespace
 {
     constexpr double kPi = juce::MathConstants<double>::pi;
-    constexpr double kPoisson = 0.3;
     constexpr double kStrikeX = 0.2;            // fraction of the side length
     constexpr double kStrikeY = 0.7;            // fraction of the side length
     constexpr double kStrikeSeconds = 0.005;
 }
 
-
 void MembraneModel::noteOn (const Params& p) noexcept
 {
     sampleRate = p.sampleRate > 0.0 ? p.sampleRate : 44100.0;
 
-    const double density = (p.materialId == 1) ? 3050.0 : 10050.0;
-    const double young   = juce::jmap (static_cast<double> (p.stiffness01), 0.0, 1.0, 1e9, 1e11);
-    const double note    = juce::jlimit (21.0, 108.0, static_cast<double> (p.midiNote));
-    const double length  = juce::jmap (note, 21.0, 108.0,     // higher note = smaller
-                                       static_cast<double> (p.maxLength),
-                                       static_cast<double> (p.minLength));
+    const double dt        = 1.0 / sampleRate;
+    const double note      = juce::jlimit (0.0, 127.0, static_cast<double> (p.midiNote));
+    const double f0        = 440.0 * std::pow (2.0, (note - 69.0) / 12.0);
+    const double stiffness = juce::jlimit (0.0, 1.0, static_cast<double> (p.stiffness01));
+    const double sigma0    = p.damping01;
 
-    const double h       = p.thickness;
-    const double mu      = density * h;
-    const double D       = (young * h * h * h) / (12.0 * (1.0 - kPoisson * kPoisson));
-    const double tension = p.tension;
-    const double sigma0  = p.damping01;
-    const double sigma1  = 0.1 * sigma0;
-    const double dt      = 1.0 / sampleRate;
-    const double k2      = (kPi / length) * (kPi / length);
+    // Thicker (heavier) objects lose energy more slowly. Wood damps overtones harder.
+    const double massScale = 0.05 / juce::jlimit (0.05, 0.1, static_cast<double> (p.thickness));
+    const double hfLoss    = (p.materialId == 1 ? 0.3 : 6.0) * (0.1 + sigma0);
 
-    // Grid size (same rule as the original, so the timbre is unchanged).
-    const double alpha = 3.0 * (D / mu) * k2 * k2;
-    const double beta  = -2.0 * (tension / mu) * k2;
-    const double disc  = beta * beta + 16.0 * alpha * sampleRate * sampleRate;
-    const double bound = std::sqrt (std::max (0.0, (std::sqrt (disc) - beta) / (2.0 * alpha)));
-    const int grid = juce::jlimit (1, juce::jlimit (1, kMaxGrid, p.maxGridModes),
-                                   static_cast<int> (bound) / 2);
+    // Short enough that the strike always excites the fundamental.
+    strikeSamples = juce::jmax (4, static_cast<int> (std::min (kStrikeSeconds, 0.5 / f0) * sampleRate));
 
-    // Modes with equal m^2 + n^2 have identical coefficients. Because the strike and
-    // pickup points coincide, each such set collapses into ONE resonator whose gain
-    // is the sum of the squared mode shapes.
+    const int grid = juce::jlimit (1, kMaxGrid, p.maxGridModes);
+
+    // Modes with equal m^2 + n^2 share a frequency and, with the strike and pickup at
+    // the same point, collapse into one resonator.
     std::array<double, kMaxGrid> sx {}, sy {};
     for (int i = 0; i < grid; ++i)
     {
@@ -59,33 +47,35 @@ void MembraneModel::noteOn (const Params& p) noexcept
             gain[m * m + n * n] += shape * shape;
         }
 
-    const double forceScale = (4.0 * dt * dt) / (mu * length * length);
-
-    strikeSamples = juce::jmax (2, static_cast<int> (kStrikeSeconds * sampleRate));
-
     double peakBound = 0.0;    // worst-case output of a full-velocity strike
     int count = 0;
+
     for (int key = 2; key <= 2 * grid * grid; ++key)
     {
         if (gain[key] < 1.0e-20)    // no such mode, or strike point sits on a node
             continue;
 
-        const double lap   = k2 * key;
-        const double loss  = dt * (sigma0 + sigma1 * lap);
-        const double inv   = 1.0 / (1.0 + loss);
-        const double omega2 = (tension * lap + D * lap * lap) / mu;
+        // Stiff membrane, with tension and bending stiffness solved so that the
+        // (1,1) mode is exactly f0. ratio is 1 for that mode (key == 2).
+        const double ratio = 0.5 * key;
+        const double freq  = f0 * std::sqrt ((1.0 - stiffness) * ratio + stiffness * ratio * ratio);
 
-        coeffCur[count]   = (2.0 - dt * dt * omega2) * inv;
-        coeffPrev[count]  = (loss - 1.0) * inv;
-        coeffForce[count] = forceScale * gain[key] * inv;
+        if (freq >= 0.45 * sampleRate)    // frequencies only rise with key
+            break;
+
+        // Exact resonator: no pitch warping, stable at any frequency.
+        const double theta = 2.0 * kPi * freq * dt;
+        const double r     = std::exp (-(sigma0 + hfLoss * (key - 2)) * massScale * dt);
+
+        coeffCur[count]   = 2.0 * r * std::cos (theta);
+        coeffPrev[count]  = -r * r;
+        coeffForce[count] = dt * dt * gain[key];
 
         // Bound this resonator's swing: by the pulse area for slow modes, and by
         // twice the static deflection for modes much faster than the strike.
-        const double theta   = 2.0 * std::asin (std::min (1.0, 0.5 * dt * std::sqrt (omega2)));
-        const double half    = std::sin (0.5 * theta);
-        const double slow    = 0.5 * strikeSamples / std::max (1.0e-9, std::sin (theta));
-        const double fast    = 2.0 / (4.0 * half * half);
-        peakBound += coeffForce[count] * std::min (slow, fast);
+        const double half = std::sin (0.5 * theta);
+        peakBound += coeffForce[count] * std::min (0.5 * strikeSamples / std::sin (theta),
+                                                   0.5 / (half * half));
         ++count;
     }
 
