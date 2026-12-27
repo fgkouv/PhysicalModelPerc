@@ -5,7 +5,7 @@
 
 namespace
 {
-    constexpr double kPi = juce::MathConstants<double>::pi;
+    constexpr double kPi = 3.14159265358979323846;
     constexpr double kStrikeX = 0.2;            // fraction of the side length
     constexpr double kStrikeY = 0.7;            // fraction of the side length
     constexpr double kStrikeSeconds = 0.005;
@@ -16,19 +16,19 @@ void MembraneModel::noteOn (const Params& p) noexcept
     sampleRate = p.sampleRate > 0.0 ? p.sampleRate : 44100.0;
 
     const double dt        = 1.0 / sampleRate;
-    const double note      = juce::jlimit (0.0, 127.0, static_cast<double> (p.midiNote));
+    const double note      = std::clamp (static_cast<double> (p.midiNote), 0.0, 127.0);
     const double f0        = 440.0 * std::pow (2.0, (note - 69.0) / 12.0);
-    const double stiffness = juce::jlimit (0.0, 1.0, static_cast<double> (p.stiffness01));
+    const double stiffness = std::clamp (static_cast<double> (p.stiffness01), 0.0, 1.0);
     const double sigma0    = p.damping01;
 
     // Thicker (heavier) objects lose energy more slowly. Wood damps overtones harder.
-    const double massScale = 0.05 / juce::jlimit (0.05, 0.1, static_cast<double> (p.thickness));
+    const double massScale = 0.05 / std::clamp (static_cast<double> (p.thickness), 0.05, 0.1);
     const double hfLoss    = (p.materialId == 1 ? 0.3 : 6.0) * (0.1 + sigma0);
 
     // Short enough that the strike always excites the fundamental.
-    strikeSamples = juce::jmax (4, static_cast<int> (std::min (kStrikeSeconds, 0.5 / f0) * sampleRate));
+    strikeSamples = std::max (4, static_cast<int> (std::min (kStrikeSeconds, 0.5 / f0) * sampleRate));
 
-    const int grid = juce::jlimit (1, kMaxGrid, p.maxGridModes);
+    const int grid = std::clamp (p.maxGridModes, 1, static_cast<int> (kMaxGrid));
 
     // Modes with equal m^2 + n^2 share a frequency and, with the strike and pickup at
     // the same point, collapse into one resonator.
@@ -48,6 +48,7 @@ void MembraneModel::noteOn (const Params& p) noexcept
         }
 
     double peakBound = 0.0;    // worst-case output of a full-velocity strike
+    std::array<double, kCapacity> swing {}, decay {};
     int count = 0;
 
     for (int key = 2; key <= 2 * grid * grid; ++key)
@@ -65,7 +66,8 @@ void MembraneModel::noteOn (const Params& p) noexcept
 
         // Exact resonator: no pitch warping, stable at any frequency.
         const double theta = 2.0 * kPi * freq * dt;
-        const double r     = std::exp (-(sigma0 + hfLoss * (key - 2)) * massScale * dt);
+        const double rate  = (sigma0 + hfLoss * (key - 2)) * massScale;   // 1/s
+        const double r     = std::exp (-rate * dt);
 
         coeffCur[count]   = 2.0 * r * std::cos (theta);
         coeffPrev[count]  = -r * r;
@@ -74,8 +76,10 @@ void MembraneModel::noteOn (const Params& p) noexcept
         // Bound this resonator's swing: by the pulse area for slow modes, and by
         // twice the static deflection for modes much faster than the strike.
         const double half = std::sin (0.5 * theta);
-        peakBound += coeffForce[count] * std::min (0.5 * strikeSamples / std::sin (theta),
-                                                   0.5 / (half * half));
+        swing[count] = coeffForce[count] * std::min (0.5 * strikeSamples / std::sin (theta),
+                                                     0.5 / (half * half));
+        decay[count] = rate;
+        peakBound   += swing[count];
         ++count;
     }
 
@@ -85,9 +89,25 @@ void MembraneModel::noteOn (const Params& p) noexcept
 
     numResonators   = count;
     durationSamples = static_cast<int> (sampleRate);    // 1 s tail
-    strikeForce     = juce::jlimit (0.0, 1.0, static_cast<double> (p.velocity));
+    strikeForce     = std::clamp (static_cast<double> (p.velocity), 0.0, 1.0);
     outputGain      = peakBound > 0.0 ? kPeakLevel / peakBound : 0.0;
-    envelopeStep    = std::exp (-(5.0 + 5.0 * sigma0) * dt);
+
+    const double envelopeRate = 5.0 + 5.0 * sigma0;
+    envelopeStep = std::exp (-envelopeRate * dt);
+
+    // Work out in advance when each chunk of resonators becomes inaudible.
+    chunkEnd.fill (0);
+    for (int i = 0; i < numResonators; ++i)
+    {
+        if (swing[i] <= 0.0)
+            continue;
+
+        const double headroom = std::log (swing[i] * outputGain / kSilence);
+        const double seconds  = std::max (0.0, headroom) / (decay[i] + envelopeRate);
+        const int end = strikeSamples + static_cast<int> (std::min (seconds, 1.0) * sampleRate);
+
+        chunkEnd[i / kLanes] = std::max (chunkEnd[i / kLanes], end);
+    }
 
     reset();
 }
@@ -138,7 +158,7 @@ void MembraneModel::processChunk (int first, const double* exc, double* mix, int
 
 int MembraneModel::renderBlock (float* output, int numSamples) noexcept
 {
-    const int total = juce::jmax (0, std::min (numSamples, durationSamples - sampleIndex));
+    const int total = std::max (0, std::min (numSamples, durationSamples - sampleIndex));
 
     for (int done = 0; done < total;)
     {
@@ -153,7 +173,8 @@ int MembraneModel::renderBlock (float* output, int numSamples) noexcept
         }
 
         for (int first = 0; first < numResonators; first += kLanes)
-            processChunk (first, exc, mix, num);
+            if (sampleIndex < chunkEnd[first / kLanes])
+                processChunk (first, exc, mix, num);
 
         for (int n = 0; n < num; ++n)
         {

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
 
 // Modal plate/membrane voice. No heap allocation: safe to re-trigger on the audio thread.
@@ -36,6 +35,7 @@ private:
     static constexpr int kLanes = 8;            // resonators processed together
     static constexpr int kCapacity = 304;       // >= 24 * 25 / 2, multiple of kLanes
     static constexpr int kBlock = 64;           // internal processing block
+    static constexpr double kSilence = 1.0e-7;  // -140 dBFS: a mode below this is dropped
     static constexpr double kPeakLevel = 0.5;   // ceiling of one voice at full velocity
 
     using Bank = std::array<double, kCapacity>;
@@ -43,6 +43,8 @@ private:
     void processChunk (int first, const double* exc, double* mix, int num) noexcept;
 
     alignas (32) Bank coeffCur {}, coeffPrev {}, coeffForce {}, state1 {}, state2 {};
+
+    std::array<int, kCapacity / kLanes> chunkEnd {};  // sample at which each chunk is silent
 
     int numResonators = 0;                      // always a multiple of kLanes
     int durationSamples = 0;
